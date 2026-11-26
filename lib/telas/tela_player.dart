@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:saf_stream/saf_stream.dart';
@@ -93,6 +95,16 @@ class _TelaPlayerState extends State<TelaPlayer> {
   final Map<String, String?> _fundos = {};
   final Map<String, Uint8List?> _bytes = {};
 
+  /// Leituras de fundo em curso, por caminho. A tela se reconstrói a cada passo
+  /// da posição do áudio; sem compartilhar o Future, cada passo iniciaria uma
+  /// nova leitura — e, para imagem que vem do servidor, um novo download.
+  final Map<String, Future<Uint8List?>> _lendoFundo = {};
+
+  /// Quando cada fundo falhou, para tentar de novo depois de um intervalo em
+  /// vez de deixar a música inteira com o fundo liso por um erro passageiro.
+  final Map<String, DateTime> _falhouFundo = {};
+  static const _novaTentativaFundo = Duration(seconds: 12);
+
   /// Último fundo que chegou a ser exibido.
   ///
   /// Serve de ponte enquanto o próximo carrega. Sem ele, a troca de slide para
@@ -176,6 +188,7 @@ class _TelaPlayerState extends State<TelaPlayer> {
       // Os caches de fundo são por música: a próxima tem as suas imagens.
       _fundos.clear();
       _bytes.clear();
+      _falhouFundo.clear();
     });
     await _preparar(tocarAoFim: tocar);
   }
@@ -650,48 +663,89 @@ class _TelaPlayerState extends State<TelaPlayer> {
   /// são lidos pelo SAF — e memorizados, porque a mesma imagem costuma valer
   /// para vários slides seguidos.
   Widget _fundo(String? rel) {
-    if (rel == null) {
-      return Container(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      );
+    final liso = Container(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    );
+    if (rel == null) return liso;
+
+    // Lido direto do cache: reconstruir a cada passo do áudio não pode criar
+    // um Future novo por vez.
+    final lido = _bytes[rel];
+    if (lido == null) {
+      final falhou = _falhouFundo[rel];
+      final podeTentar =
+          falhou == null ||
+          DateTime.now().difference(falhou) > _novaTentativaFundo;
+      if (podeTentar && !_lendoFundo.containsKey(rel)) {
+        unawaited(_bytesDoFundo(rel));
+      }
     }
-    return FutureBuilder<Uint8List?>(
-      future: _bytesDoFundo(rel),
-      builder: (context, snap) {
-        // Enquanto o próximo fundo não chega, segura o anterior em vez de
-        // piscar o fundo liso.
-        final bytes = snap.data ?? _ultimoFundo;
-        if (bytes == null) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          );
-        }
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => Container(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+
+    // Enquanto o próximo fundo não chega, segura o anterior em vez de piscar o
+    // fundo liso.
+    final bytes = lido ?? _ultimoFundo;
+    if (bytes == null) return liso;
+    return _imagemDeFundo(bytes, liso);
+  }
+
+  /// A arte inteira, sem cortes, sobre uma cópia desfocada dela mesma.
+  ///
+  /// Os fundos são 16:9, feitos para a projeção; no celular em pé o espaço é
+  /// quase 3:4. Com `BoxFit.cover` sobrava um recorte central de menos da
+  /// metade da imagem — logotipos e assinaturas nos cantos saíam da tela. Aqui
+  /// a imagem aparece por inteiro e as faixas que sobram ficam preenchidas pela
+  /// mesma imagem, desfocada. Em tela larga os dois modos coincidem.
+  ///
+  /// `cacheWidth` limita a decodificação: parte dos fundos vem do servidor no
+  /// tamanho original (até 5.767 px), o que decodificado ocupa dezenas de MB.
+  Widget _imagemDeFundo(Uint8List bytes, Widget liso) {
+    Widget imagem(BoxFit fit) => Image.memory(
+      bytes,
+      fit: fit,
+      cacheWidth: 1600,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => liso,
+    );
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 22,
+              sigmaY: 22,
+              tileMode: TileMode.clamp,
+            ),
+            child: imagem(BoxFit.cover),
           ),
-        );
-      },
+          const ColoredBox(color: Color(0x59000000)),
+          imagem(BoxFit.contain),
+        ],
+      ),
     );
   }
 
-  Future<Uint8List?> _bytesDoFundo(String rel) async {
-    if (_bytes.containsKey(rel)) return _bytes[rel];
-    var uri = await _fundoDe(rel);
+  Future<Uint8List?> _bytesDoFundo(String rel) {
+    final pronto = _bytes[rel];
+    if (pronto != null) return Future.value(pronto);
+    return _lendoFundo[rel] ??= _lerFundo(
+      rel,
+    ).whenComplete(() => _lendoFundo.remove(rel));
+  }
 
-    // Não está na pasta copiada? Busca no servidor. A imagem é pequena perto do
-    // MP3 e fica em cache para os próximos slides.
-    if (uri == null) {
-      final f = await Download.instancia.baixarArquivo(rel);
-      uri = f?.uri.toString();
-      if (uri != null) _fundos[rel] = uri;
-    }
-
+  Future<Uint8List?> _lerFundo(String rel) async {
     Uint8List? dados;
     try {
+      var uri = await _fundoDe(rel);
+
+      // Não está na pasta copiada? Busca no servidor. A imagem é pequena perto
+      // do MP3 e fica em cache para os próximos slides.
+      if (uri == null) {
+        final f = await Download.instancia.baixarArquivo(rel);
+        uri = f?.uri.toString();
+        if (uri != null) _fundos[rel] = uri;
+      }
+
       if (uri == null) {
         dados = null;
       } else if (uri.startsWith('content://')) {
@@ -702,8 +756,15 @@ class _TelaPlayerState extends State<TelaPlayer> {
     } catch (_) {
       dados = null;
     }
-    _bytes[rel] = dados;
-    if (dados != null) _ultimoFundo = dados;
+
+    if (dados != null) {
+      _bytes[rel] = dados;
+      _falhouFundo.remove(rel);
+      _ultimoFundo = dados;
+    } else {
+      // Não guarda o `null` como resposta: falha de rede é passageira.
+      _falhouFundo[rel] = DateTime.now();
+    }
     if (mounted) setState(() {});
     return dados;
   }

@@ -302,30 +302,52 @@ class Download {
   ///
   /// Sem isto, quem usa só o download teria a letra sem o fundo: o áudio viria
   /// do servidor e a imagem, não.
-  Future<File?> baixarArquivo(String caminhoRelativo) async {
-    final destino = await arquivoDe(caminhoRelativo);
-    if (await destino.exists()) return destino;
+  Future<File?> baixarArquivo(String caminhoRelativo) {
+    // Quem pede o mesmo arquivo enquanto ele baixa recebe o mesmo Future. O
+    // player pede o fundo a cada passo da posição do áudio; sem isto, uma
+    // imagem lenta virava dezenas de downloads simultâneos gravando no mesmo
+    // `.parcial` — e o servidor ainda limita a rajada.
+    return _emAndamento[caminhoRelativo] ??= _baixarArquivo(
+      caminhoRelativo,
+    ).whenComplete(() => _emAndamento.remove(caminhoRelativo));
+  }
 
-    final base = await urlBase;
-    final resp = await (await _http.getUrl(_urlDe(base, caminhoRelativo)))
-        .close();
-    if (resp.statusCode != HttpStatus.ok) {
-      await resp.drain<void>();
-      return null;
-    }
+  final Map<String, Future<File?>> _emAndamento = {};
 
-    await destino.parent.create(recursive: true);
-    final parcial = File('${destino.path}.parcial');
-    final saida = parcial.openWrite();
+  Future<File?> _baixarArquivo(String caminhoRelativo) async {
+    File? parcial;
     try {
-      await resp.pipe(saida);
+      final destino = await arquivoDe(caminhoRelativo);
+      if (await destino.exists()) return destino;
+
+      final base = await urlBase;
+      final resp = await (await _http.getUrl(_urlDe(base, caminhoRelativo)))
+          .close()
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode != HttpStatus.ok) {
+        await resp.drain<void>();
+        return null;
+      }
+
+      await destino.parent.create(recursive: true);
+      parcial = File('${destino.path}.parcial');
+      final saida = parcial.openWrite();
+      try {
+        await resp.pipe(saida);
+      } catch (_) {
+        await saida.close();
+        rethrow;
+      }
+      await parcial.rename(destino.path);
+      return destino;
     } catch (_) {
-      await saida.close();
-      if (await parcial.exists()) await parcial.delete();
+      // Rede, tempo esgotado ou disco: quem chama trata como "sem arquivo" e
+      // tenta de novo mais tarde, em vez de receber uma exceção.
+      try {
+        if (parcial != null && await parcial.exists()) await parcial.delete();
+      } catch (_) {}
       return null;
     }
-    await parcial.rename(destino.path);
-    return destino;
   }
 
   Future<void> remover(String caminhoRelativo) async {
