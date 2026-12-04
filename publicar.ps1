@@ -245,6 +245,7 @@ $saidaAbs = (Resolve-Path $saida).Path
 # gravado. O manifesto e feito por repositorio porque os links dos APKs
 # apontam para ele: os apps validam que o link esta no repositorio de onde
 # esperam atualizacao.
+# Mensagens com Write-Host: o que a funcao devolve e so o caminho do manifesto.
 function Publish-ReleaseDoApp($app, $repoAlvo, $latest) {
     $arquivos = @()
     $links = [ordered]@{}
@@ -275,8 +276,8 @@ function Publish-ReleaseDoApp($app, $repoAlvo, $latest) {
     # de instalarem uma versao nova. Enquanto houver gente na versao antiga, os
     # dois lugares precisam estar certos.
     $arquivos += $caminho
-    Write-Output ''
-    Write-Output "Publicando $($app.Prefixo) $($app.Versao) em $repoAlvo..."
+    Write-Host ''
+    Write-Host "Publicando $($app.Prefixo) $($app.Versao) em $repoAlvo..."
 
     # O selo Latest: no repositorio do proprio app, e dele. Na PONTE (Hinarios
     # no repositorio antigo) nunca: la o Latest pertence ao Louvor JA, e os
@@ -301,7 +302,7 @@ function Publish-ReleaseDoApp($app, $repoAlvo, $latest) {
 # manifesto se move quando o seu app se move - que e o ponto de separar os
 # ciclos. Nao e marcada como Latest.
 function Update-ManifestosFixos($repoAlvo, $manifestos) {
-    Write-Output "Atualizando os manifestos na tag fixa de $repoAlvo..."
+    Write-Host "Atualizando os manifestos na tag fixa de $repoAlvo..."
     $temTag = & $gh release view $tagManifestos --repo $repoAlvo --json tagName
     if ($LASTEXITCODE -ne 0) {
         & $gh release create $tagManifestos $manifestos --repo $repoAlvo --title 'Atualizacao automatica' --latest=false `
