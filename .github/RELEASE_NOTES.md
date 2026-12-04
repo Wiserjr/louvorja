@@ -69,6 +69,20 @@ de músicas, não o aplicativo.
 
 ## Nesta versão
 
+- **Fundo dos slides mais firme.** Em algumas músicas — como as de "Chegou a
+  Hora" — a arte não aparecia e a música tocava toda com o fundo cinza. Quando a
+  imagem precisava vir do servidor, o app a pedia dezenas de vezes ao mesmo
+  tempo e guardava o primeiro erro como resposta definitiva. Agora ele pede uma
+  vez e, se falhar, tenta de novo sozinho.
+- **A arte aparece inteira.** No celular em pé, o fundo era cortado a menos da
+  metade da largura, e logotipos nos cantos ficavam de fora. Agora a imagem
+  aparece por inteiro, sobre uma cópia desfocada dela mesma que preenche as
+  faixas. Em tela larga fica igual.
+- **O Hinários agora tem repositório próprio**, com o seu próprio link de
+  download: github.com/Wiserjr/hinarios. O Louvor JA continua aqui.
+
+## Da versão anterior
+
 - **Álbuns novos baixam de novo.** Faixas que chegaram pela sincronização com o
   servidor (como o CD "Somos a Igreja") falhavam no download com "HTTP 404": o
   servidor passou a informar o endereço completo do arquivo, e o app o tratava
