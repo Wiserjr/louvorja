@@ -14,18 +14,24 @@ estavam numa camada desacoplada do executável.
 
 ## Baixar
 
-Dois apps saem deste repositório, cada um em uma release própria e com versão
-própria:
+Dois apps saem deste código, **cada um no seu repositório**, com versão própria:
 
 | App | Baixar | Tamanho |
 |---|---|---|
 | **Louvor JA** — acervo completo e Bíblia | [Última versão](https://github.com/Wiserjr/louvorja/releases/latest) | 45–49 MB |
-| **Hinários** — só os dois hinários | [Última versão](https://github.com/Wiserjr/louvorja/releases?q=hinarios) | 17–21 MB |
+| **Hinários** — só os dois hinários | [Última versão](https://github.com/Wiserjr/hinarios/releases/latest) | 17–21 MB |
 
 Em cada release há três APKs; na maioria dos celulares atuais é o `arm64-v8a`.
-O Hinários não aparece na página inicial de Releases porque o selo *Latest*
-fica sempre com o Louvor JA — é por ele que as versões antigas procuram
-atualização. Os dois se atualizam sozinhos pelo próprio app.
+Os dois se atualizam sozinhos pelo próprio app. O código-fonte dos dois está
+neste repositório; o [Wiserjr/hinarios](https://github.com/Wiserjr/hinarios)
+guarda só as versões do Hinários, para que ele tenha o seu próprio *Latest* e o
+seu próprio link de download.
+
+> As versões 1.0.11 e 1.0.12 do Hinários ficaram aqui, em
+> [`hinarios-v1.0.11`](https://github.com/Wiserjr/louvorja/releases/tag/hinarios-v1.0.11)
+> e [`hinarios-v1.0.12`](https://github.com/Wiserjr/louvorja/releases/tag/hinarios-v1.0.12).
+> Quem as tem instalada recebe a próxima por aqui, e dali em diante o app passa a
+> consultar o repositório novo.
 
 ## O que vem de onde
 

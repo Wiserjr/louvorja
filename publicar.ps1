@@ -22,9 +22,21 @@
 #   - assine sempre com a MESMA chave (android\key.properties; ver README),
 #     ou a atualizacao nao entra por cima da versao instalada.
 
+# DOIS REPOSITORIOS: cada app publica no seu - Louvor JA em Wiserjr/louvorja e
+# Hinarios em Wiserjr/hinarios -, para que cada um tenha o seu proprio selo
+# Latest e o seu `releases/latest`. O codigo-fonte continua so no louvorja.
+#
+# PONTE: o Hinarios 1.0.12 e anteriores so aceitam atualizacao vinda de
+# Wiserjr/louvorja (esta fixo no app). A PRIMEIRA versao do Hinarios no
+# repositorio novo precisa tambem sair no antigo, para quem ja tem o app
+# instalado; e ela que passa a consultar o endereco novo. Nessa vez, rode:
+#     powershell -ExecutionPolicy Bypass -File publicar.ps1 -Ponte
+# Nas seguintes nao precisa.
+
 param(
     [switch]$SemCompilar,
-    [switch]$SemTestes
+    [switch]$SemTestes,
+    [switch]$Ponte
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,10 +51,10 @@ $repo = 'Wiserjr/louvorja'
 # APKs na release: os dois convivem nela, e nomes iguais se sobrescreveriam.
 $apps = @(
     @{ Id = 'br.com.wisejr.louvorja'; Prefixo = 'louvorja'; Flavor = 'louvorja'
-       Fonte = 'pubspec'; TagPrefixo = 'v'
+       Fonte = 'pubspec'; TagPrefixo = 'v'; Repo = 'Wiserjr/louvorja'
        Titulo = 'LouvorJA para Android'; Notas = '.github\RELEASE_NOTES.md' },
     @{ Id = 'br.com.wisejr.louvorja.hinarios'; Prefixo = 'hinarios'; Flavor = 'hinario'
-       Fonte = 'versoes'; TagPrefixo = 'hinarios-v'
+       Fonte = 'versoes'; TagPrefixo = 'hinarios-v'; Repo = 'Wiserjr/hinarios'
        Titulo = 'Hinarios'; Notas = '.github\RELEASE_NOTES_HINARIOS.md' }
 )
 
@@ -92,6 +104,13 @@ foreach ($app in $apps) {
 & $gh auth status
 if ($LASTEXITCODE -ne 0) { throw 'Autentique primeiro: gh auth login' }
 
+foreach ($app in $apps) {
+    $null = & $gh repo view $app.Repo --json name
+    if ($LASTEXITCODE -ne 0) {
+        throw "O repositorio $($app.Repo) nao existe (ou sem acesso). Crie-o antes: gh repo create $($app.Repo) --public"
+    }
+}
+
 # --- versao publicada ---
 # Os apps so se atualizam se o versionCode crescer. Publicar com o mesmo numero
 # de uma versao anterior e o erro que ja travou as atualizacoes da 1.0.0 a
@@ -99,10 +118,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Autentique primeiro: gh auth login' }
 # permitido (e o caso do -SemCompilar).
 foreach ($app in $apps) {
     $pub = $null
-    try {
-        $pub = Invoke-RestMethod "https://github.com/$repo/releases/download/$tagManifestos/atualizacao-$($app.Id).json"
-    } catch {
-        # Sem manifesto publicado ainda, ou sem rede: nada para comparar.
+    # Do repositorio do proprio app; se ainda nao ha (primeira vez do Hinarios
+    # no repositorio novo), do antigo, para o numero nao poder diminuir.
+    foreach ($origem in @($app.Repo, $repo) | Select-Object -Unique) {
+        try {
+            $pub = Invoke-RestMethod "https://github.com/$origem/releases/download/$tagManifestos/atualizacao-$($app.Id).json"
+            break
+        } catch {
+            # Sem manifesto publicado ainda, ou sem rede: tenta o proximo.
+        }
     }
     if ($pub -and $app.Codigo -lt [int]$pub.versionCode) {
         throw "$($app.Prefixo) publicado tem versionCode $($pub.versionCode) e aqui esta $($app.Codigo). O numero nunca pode diminuir."
@@ -213,9 +237,15 @@ git push origin main
 if ($LASTEXITCODE -ne 0) { throw 'git push falhou.' }
 
 # --- release de cada app que mudou ---
-# Uma release por app, com tag propria. Os APKs de cada um vao na sua, e o
+# Uma release por app, no repositorio proprio dele. Os APKs vao nela, e o
 # manifesto aponta para la.
-foreach ($app in $apps | Where-Object { $_.Mudou }) {
+$saidaAbs = (Resolve-Path $saida).Path
+
+# Publica a release de versao de um app em um repositorio e devolve o manifesto
+# gravado. O manifesto e feito por repositorio porque os links dos APKs
+# apontam para ele: os apps validam que o link esta no repositorio de onde
+# esperam atualizacao.
+function Publish-ReleaseDoApp($app, $repoAlvo, $latest) {
     $arquivos = @()
     $links = [ordered]@{}
     foreach ($abi in $abis) {
@@ -224,7 +254,7 @@ foreach ($app in $apps | Where-Object { $_.Mudou }) {
             throw "APK ausente: $saida\$nome. Rode sem -SemCompilar."
         }
         $arquivos += "$saida\$nome"
-        $links[$abi] = "https://github.com/$repo/releases/download/$($app.Tag)/$nome"
+        $links[$abi] = "https://github.com/$repoAlvo/releases/download/$($app.Tag)/$nome"
     }
     $manifesto = [ordered]@{
         applicationId = $app.Id
@@ -232,61 +262,81 @@ foreach ($app in $apps | Where-Object { $_.Mudou }) {
         versionName   = $app.Versao
         apks          = $links
     }
-    $caminho = Join-Path (Resolve-Path $saida) "atualizacao-$($app.Id).json"
+    $pasta = Join-Path $saidaAbs ($repoAlvo -replace '/', '_')
+    New-Item -ItemType Directory -Path $pasta -Force | Out-Null
+    $caminho = Join-Path $pasta "atualizacao-$($app.Id).json"
     # Sem BOM: o Set-Content -Encoding UTF8 do PowerShell 5 poe um, e JSON com
     # BOM e rejeitado por muitos leitores.
     [System.IO.File]::WriteAllText($caminho, ($manifesto | ConvertTo-Json -Depth 3),
         (New-Object System.Text.UTF8Encoding $false))
-    $app.Manifesto = $caminho
 
     # O manifesto vai TAMBEM na release de versao, nao so na tag fixa: os apps
     # ate a 1.0.11 leem `releases/latest`, e so passam a ler a tag fixa depois
-    # de instalarem esta. Enquanto houver gente na versao antiga, os dois
-    # lugares precisam estar certos.
+    # de instalarem uma versao nova. Enquanto houver gente na versao antiga, os
+    # dois lugares precisam estar certos.
     $arquivos += $caminho
     Write-Output ''
-    Write-Output "Publicando $($app.Prefixo) $($app.Versao)..."
-    # O selo Latest pertence ao Louvor JA, sempre. Os apps ate a 1.0.11 leem
-    # `releases/latest/download/atualizacao-{pacote}.json`: se o Hinarios ficar
-    # como Latest - e fica, por ser publicado depois -, o Louvor JA instalado
-    # procura o seu manifesto numa release que so tem o do outro app, recebe
-    # 404 e nunca mais se atualiza.
-    $ehPrincipal = ($app.Fonte -eq 'pubspec')
-    $jaExiste = & $gh release view $app.Tag --json tagName
+    Write-Output "Publicando $($app.Prefixo) $($app.Versao) em $repoAlvo..."
+
+    # O selo Latest: no repositorio do proprio app, e dele. Na PONTE (Hinarios
+    # no repositorio antigo) nunca: la o Latest pertence ao Louvor JA, e os
+    # apps ate a 1.0.11 leem `releases/latest/download/atualizacao-{pacote}.json`
+    # - se o Hinarios o tomasse, o Louvor JA instalado receberia 404 e nunca
+    # mais se atualizaria.
+    $flag = "--latest=$($latest.ToString().ToLower())"
+    $jaExiste = & $gh release view $app.Tag --repo $repoAlvo --json tagName
     if ($LASTEXITCODE -ne 0) {
-        & $gh release create $app.Tag $arquivos --title "$($app.Titulo) $($app.Versao)" `
-            --notes-file $app.Notas "--latest=$($ehPrincipal.ToString().ToLower())"
+        & $gh release create $app.Tag $arquivos --repo $repoAlvo --title "$($app.Titulo) $($app.Versao)" `
+            --notes-file $app.Notas $flag | Out-Host
     } else {
-        & $gh release upload $app.Tag $arquivos --clobber
-        & $gh release edit $app.Tag --notes-file $app.Notas `
-            "--latest=$($ehPrincipal.ToString().ToLower())"
+        & $gh release upload $app.Tag $arquivos --repo $repoAlvo --clobber | Out-Host
+        & $gh release edit $app.Tag --repo $repoAlvo --notes-file $app.Notas $flag | Out-Host
     }
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar $($app.Prefixo)." }
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar $($app.Prefixo) em $repoAlvo." }
+    return $caminho
 }
 
-# --- manifestos na tag fixa ---
+# Atualiza, na tag fixa de um repositorio, os manifestos dos apps dados.
 # E daqui que os apps a partir da 1.0.12 leem. A tag nunca muda, entao cada
 # manifesto se move quando o seu app se move - que e o ponto de separar os
-# ciclos. Nao e marcada como Latest: o selo pertence ao Louvor JA.
-$manifestos = @($apps | Where-Object { $_.Mudou } | ForEach-Object { $_.Manifesto })
-Write-Output ''
-Write-Output 'Atualizando os manifestos na tag fixa...'
-$temTag = & $gh release view $tagManifestos --json tagName
-if ($LASTEXITCODE -ne 0) {
-    & $gh release create $tagManifestos $manifestos --title 'Atualizacao automatica' --latest=false `
-        --notes 'Manifestos que os apps consultam ao abrir para saber se ha versao nova. Nao ha nada para baixar aqui a mao - os APKs estao nas releases de versao.'
-} else {
-    & $gh release upload $tagManifestos $manifestos --clobber
+# ciclos. Nao e marcada como Latest.
+function Update-ManifestosFixos($repoAlvo, $manifestos) {
+    Write-Output "Atualizando os manifestos na tag fixa de $repoAlvo..."
+    $temTag = & $gh release view $tagManifestos --repo $repoAlvo --json tagName
+    if ($LASTEXITCODE -ne 0) {
+        & $gh release create $tagManifestos $manifestos --repo $repoAlvo --title 'Atualizacao automatica' --latest=false `
+            --notes 'Manifestos que os apps consultam ao abrir para saber se ha versao nova. Nao ha nada para baixar aqui a mao - os APKs estao nas releases de versao.' | Out-Host
+    } else {
+        & $gh release upload $tagManifestos $manifestos --repo $repoAlvo --clobber | Out-Host
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao atualizar os manifestos em $repoAlvo." }
 }
-if ($LASTEXITCODE -ne 0) { throw 'Falha ao atualizar os manifestos.' }
+
+foreach ($app in $apps | Where-Object { $_.Mudou }) {
+    $manifesto = Publish-ReleaseDoApp $app $app.Repo $true
+    Write-Output ''
+    Update-ManifestosFixos $app.Repo @($manifesto)
+
+    # Ponte: so o Hinarios, e so enquanto houver app instalado que consulta o
+    # repositorio antigo. Mesmos APKs, links e manifestos do repositorio antigo.
+    if ($Ponte -and $app.Repo -ne $repo) {
+        Write-Output ''
+        Write-Output "PONTE: publicando $($app.Prefixo) tambem em $repo, para quem ja tem o app."
+        $manifestoPonte = Publish-ReleaseDoApp $app $repo $false
+        Write-Output ''
+        Update-ManifestosFixos $repo @($manifestoPonte)
+    }
+}
 
 Write-Output ''
 Write-Output 'Pronto. Links:'
-& $gh repo view --json url -q .url
 foreach ($app in $apps | Where-Object { $_.Mudou }) {
-    & $gh release view $app.Tag --json url -q .url
+    & $gh release view $app.Tag --repo $app.Repo --json url -q .url
 }
 Write-Output ''
-Write-Output 'O repositorio e publico: o link da release baixa direto, sem login.'
+Write-Output 'Os repositorios sao publicos: o link da release baixa direto, sem login.'
+foreach ($app in $apps | Where-Object { $_.Mudou }) {
+    Write-Output "Ultima versao do $($app.Prefixo): https://github.com/$($app.Repo)/releases/latest"
+}
 Write-Output 'Na duvida sobre qual APK indicar, use o arm64-v8a.'
 Write-Output 'Quem ja tem o app instalado recebe esta versao sozinho, ao abrir o app.'

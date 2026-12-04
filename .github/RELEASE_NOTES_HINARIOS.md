@@ -19,6 +19,16 @@ mexe no outro.
 
 ## Nesta versão
 
+- **Repositório próprio.** O Hinários agora tem a sua página de download:
+  github.com/Wiserjr/hinarios, com o seu próprio link da última versão. Quem já
+  tem o app instalado recebe esta atualização normalmente, e dela em diante o
+  app consulta o endereço novo — não precisa fazer nada.
+- **Fundo dos slides mais firme.** A arte aparece inteira, sem cortar logotipos
+  nos cantos, e uma imagem que demora a chegar não deixa mais a música toda com
+  o fundo liso: o app tenta de novo sozinho.
+
+## Da versão anterior
+
 - **Os hinos voltam a baixar.** O Hinário de 1996 mudou de formato no servidor
   e o app continuava pedindo o arquivo antigo, então o download terminava em
   "HTTP 404". O catálogo foi atualizado (recopiado sozinho na primeira

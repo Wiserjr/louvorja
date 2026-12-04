@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../app_atual.dart';
 import 'download.dart';
 
 /// Atualização automática do próprio app, no mesmo padrão do app de
@@ -39,7 +40,19 @@ class Atualizacao {
   Atualizacao._();
   static final Atualizacao instancia = Atualizacao._();
 
-  static const repositorio = 'Wiserjr/louvorja';
+  /// Repositório de onde vem a atualização — um por app.
+  ///
+  /// O Hinários tem o seu desde a 1.0.13. Antes, os dois apps dividiam o
+  /// `Wiserjr/louvorja`, onde só uma release pode ser a mais recente (o selo
+  /// Latest) e o link `releases/latest` só serve a um deles.
+  ///
+  /// O Hinários 1.0.12 e anteriores têm `Wiserjr/louvorja` fixo, e só aceitam
+  /// APK de lá. Por isso a primeira versão no repositório novo também é
+  /// publicada no antigo (`publicar.ps1 -Ponte`): é por ela que quem já tem o
+  /// app instalado passa a consultar o endereço novo.
+  static const repositorio = soHinarios
+      ? 'Wiserjr/hinarios'
+      : 'Wiserjr/louvorja';
 
   /// Tag fixa que guarda os manifestos, uma por app dentro dela.
   ///
